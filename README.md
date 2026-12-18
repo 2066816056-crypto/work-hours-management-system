@@ -10,6 +10,7 @@
 - `PORT`：实例监听端口；
 - `AUTH_USERNAME` / `AUTH_PASSWORD`：管理员账号；
 - `AUTH_VIEWER_USERNAME` / `AUTH_VIEWER_PASSWORD`：可选的只读账号。
+- `AUTH_FORCE_PASSWORD_CHANGE=1`：新客户实例首次登录后必须修改临时密码；修改后的密码保存在该实例自己的 SQLite 数据库中。
 
 不要让两个客户实例共用同一个 `DATA_DIR`，也不要把 `data/`、`.env`、数据库备份或真实密码提交到 GitHub。
 
@@ -25,6 +26,7 @@ export AUTH_USERNAME=customer_a_admin
 export AUTH_PASSWORD='replace-with-a-long-random-password'
 export AUTH_VIEWER_USERNAME=customer_a_viewer
 export AUTH_VIEWER_PASSWORD='replace-with-a-different-long-random-password'
+export AUTH_FORCE_PASSWORD_CHANGE=1
 export AUTH_SECURE_COOKIE=1
 python app.py
 ```

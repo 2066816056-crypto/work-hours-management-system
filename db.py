@@ -163,12 +163,24 @@ def init_db():
                 UNIQUE(report_date, person_name)
             );
 
+            CREATE TABLE IF NOT EXISTS auth_accounts (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                username TEXT NOT NULL UNIQUE,
+                role TEXT NOT NULL DEFAULT 'viewer',
+                password_hash TEXT NOT NULL,
+                must_change_password INTEGER NOT NULL DEFAULT 0,
+                active INTEGER NOT NULL DEFAULT 1,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+
             CREATE INDEX IF NOT EXISTS idx_batches_imported_at ON import_batches(imported_at);
             CREATE INDEX IF NOT EXISTS idx_semantic_date ON semantic_analysis(report_date);
             CREATE INDEX IF NOT EXISTS idx_semantic_project ON semantic_analysis(project_name);
             CREATE INDEX IF NOT EXISTS idx_semantic_type ON semantic_analysis(work_type);
             CREATE INDEX IF NOT EXISTS idx_leave_records_date ON leave_records(report_date);
             CREATE INDEX IF NOT EXISTS idx_leave_records_person ON leave_records(person_name);
+            CREATE INDEX IF NOT EXISTS idx_auth_accounts_active ON auth_accounts(active);
             """
         )
         ensure_schema(conn)

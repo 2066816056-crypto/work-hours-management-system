@@ -100,9 +100,121 @@ AUTH_PASSWORD_HASH = os.environ.get("AUTH_PASSWORD_HASH", "").strip()
 AUTH_VIEWER_USERNAME = os.environ.get("AUTH_VIEWER_USERNAME", "viewer")
 AUTH_VIEWER_PASSWORD = os.environ.get("AUTH_VIEWER_PASSWORD", "viewer123456")
 AUTH_VIEWER_PASSWORD_HASH = os.environ.get("AUTH_VIEWER_PASSWORD_HASH", "").strip()
+AUTH_FORCE_PASSWORD_CHANGE = os.environ.get("AUTH_FORCE_PASSWORD_CHANGE", "0").lower() in {"1", "true", "yes", "on"}
 AUTH_TTL_SECONDS = int(os.environ.get("AUTH_TTL_SECONDS", str(8 * 60 * 60)))
 AUTH_COOKIE_NAME = "daily_report_session"
 AUTH_SESSIONS = {}
+
+
+def auth_password_hash(password):
+    """Create a salted password hash for passwords changed in the web UI."""
+    iterations = 600_000
+    salt = secrets.token_bytes(16)
+    digest = hashlib.pbkdf2_hmac("sha256", str(password).encode("utf-8"), salt, iterations)
+    return f"pbkdf2_sha256${iterations}${salt.hex()}${digest.hex()}"
+
+
+def auth_password_matches(password, stored_hash):
+    stored_hash = str(stored_hash or "")
+    if stored_hash.startswith("pbkdf2_sha256$"):
+        try:
+            _, iterations_text, salt_hex, digest_hex = stored_hash.split("$", 3)
+            iterations = int(iterations_text)
+            salt = bytes.fromhex(salt_hex)
+            expected = bytes.fromhex(digest_hex)
+            actual = hashlib.pbkdf2_hmac("sha256", str(password or "").encode("utf-8"), salt, iterations)
+            return hmac.compare_digest(actual, expected)
+        except (TypeError, ValueError):
+            return False
+    if stored_hash.startswith("sha256$"):
+        return hmac.compare_digest(
+            hashlib.sha256(str(password or "").encode("utf-8")).hexdigest(),
+            stored_hash.split("$", 1)[1],
+        )
+    return False
+
+
+def configured_password_hash(password, configured_hash=""):
+    configured_hash = str(configured_hash or "").strip()
+    if configured_hash:
+        return f"sha256${configured_hash}"
+    return auth_password_hash(password)
+
+
+def ensure_auth_accounts():
+    """Create the persisted account records from deployment environment settings once."""
+    configured_accounts = [
+        {
+            "username": AUTH_USERNAME,
+            "role": "admin",
+            "password": AUTH_PASSWORD,
+            "configured_hash": AUTH_PASSWORD_HASH,
+        }
+    ]
+    if AUTH_VIEWER_USERNAME:
+        configured_accounts.append(
+            {
+                "username": AUTH_VIEWER_USERNAME,
+                "role": "viewer",
+                "password": AUTH_VIEWER_PASSWORD,
+                "configured_hash": AUTH_VIEWER_PASSWORD_HASH,
+            }
+        )
+    now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    with connect() as conn:
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS auth_accounts (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                username TEXT NOT NULL UNIQUE,
+                role TEXT NOT NULL DEFAULT 'viewer',
+                password_hash TEXT NOT NULL,
+                must_change_password INTEGER NOT NULL DEFAULT 0,
+                active INTEGER NOT NULL DEFAULT 1,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+            """
+        )
+        for account in configured_accounts:
+            conn.execute(
+                """
+                INSERT OR IGNORE INTO auth_accounts
+                    (username, role, password_hash, must_change_password, active, created_at, updated_at)
+                VALUES (?, ?, ?, ?, 1, ?, ?)
+                """,
+                (
+                    account["username"],
+                    account["role"],
+                    configured_password_hash(account["password"], account["configured_hash"]),
+                    int(AUTH_FORCE_PASSWORD_CHANGE),
+                    now,
+                    now,
+                ),
+            )
+
+
+def auth_account(username):
+    ensure_auth_accounts()
+    with connect() as conn:
+        return conn.execute(
+            "SELECT username, role, password_hash, must_change_password, active FROM auth_accounts WHERE username = ?",
+            (str(username or ""),),
+        ).fetchone()
+
+
+def change_auth_password(username, new_password):
+    now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    with connect() as conn:
+        cursor = conn.execute(
+            """
+            UPDATE auth_accounts
+            SET password_hash = ?, must_change_password = 0, updated_at = ?
+            WHERE username = ? AND active = 1
+            """,
+            (auth_password_hash(new_password), now, str(username or "")),
+        )
+        return cursor.rowcount > 0
 
 
 def using_default_auth_password():
@@ -125,28 +237,15 @@ def parse_cookie_header(header):
     return cookies
 
 
-def password_matches(password):
-    password = str(password or "")
-    if AUTH_PASSWORD_HASH:
-        digest = hashlib.sha256(password.encode("utf-8")).hexdigest()
-        return hmac.compare_digest(digest, AUTH_PASSWORD_HASH)
-    return hmac.compare_digest(password, AUTH_PASSWORD)
-
-
-def viewer_password_matches(password):
-    password = str(password or "")
-    if AUTH_VIEWER_PASSWORD_HASH:
-        digest = hashlib.sha256(password.encode("utf-8")).hexdigest()
-        return hmac.compare_digest(digest, AUTH_VIEWER_PASSWORD_HASH)
-    return hmac.compare_digest(password, AUTH_VIEWER_PASSWORD)
-
-
 def authenticate_account(username, password):
     username = str(username or "")
-    if hmac.compare_digest(username, AUTH_USERNAME) and password_matches(password):
-        return {"username": username, "role": "admin"}
-    if AUTH_VIEWER_USERNAME and hmac.compare_digest(username, AUTH_VIEWER_USERNAME) and viewer_password_matches(password):
-        return {"username": username, "role": "viewer"}
+    account = auth_account(username)
+    if account and int(account["active"] or 0) and auth_password_matches(password, account["password_hash"]):
+        return {
+            "username": account["username"],
+            "role": account["role"],
+            "must_change_password": bool(account["must_change_password"]),
+        }
     return None
 
 
@@ -229,6 +328,41 @@ def login_page_html(error=""):
     <label for="password">密码</label>
     <input id="password" name="password" type="password" autocomplete="current-password" required>
     <button type="submit">登录</button>
+  </form>
+</body>
+</html>"""
+
+
+def change_password_page_html(error=""):
+    error_html = f'<div class="error">{html.escape(str(error))}</div>' if error else ""
+    return f"""<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>首次登录修改密码</title>
+  <style>
+    * {{ box-sizing: border-box; }}
+    body {{ margin: 0; min-height: 100vh; display: grid; place-items: center; background: #eef3f9; color: #0f1f38; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif; }}
+    .card {{ width: min(460px, calc(100vw - 32px)); padding: 32px; background: #fff; border: 1px solid #d8e2ef; border-radius: 16px; box-shadow: 0 18px 45px rgba(15, 31, 56, .12); }}
+    h1 {{ margin: 0 0 10px; font-size: 24px; }}
+    p {{ color: #52637a; line-height: 1.6; }}
+    label {{ display: block; margin: 18px 0 6px; font-weight: 600; }}
+    input {{ width: 100%; padding: 11px 12px; border: 1px solid #c7d3e2; border-radius: 8px; font-size: 16px; }}
+    button {{ width: 100%; margin-top: 24px; padding: 12px; border: 0; border-radius: 8px; background: #1769e0; color: #fff; font-size: 16px; cursor: pointer; }}
+    .error {{ margin: 14px 0; padding: 10px 12px; border-radius: 8px; background: #fff0f0; color: #b42318; }}
+  </style>
+</head>
+<body>
+  <form class="card" method="post" action="/api/change-password">
+    <h1>请先修改密码</h1>
+    <p>这是首次登录的临时密码。修改成功后，临时密码将立即失效。</p>
+    {error_html}
+    <label for="new_password">新密码</label>
+    <input id="new_password" name="new_password" type="password" autocomplete="new-password" minlength="8" required autofocus>
+    <label for="confirm_password">确认新密码</label>
+    <input id="confirm_password" name="confirm_password" type="password" autocomplete="new-password" minlength="8" required>
+    <button type="submit">保存新密码并进入系统</button>
   </form>
 </body>
 </html>"""
@@ -3429,6 +3563,27 @@ class Handler(BaseHTTPRequestHandler):
         body = login_page_html(error).encode("utf-8")
         self.send_payload(status, "text/html; charset=utf-8", body)
 
+    def send_change_password_page(self, error="", status=200):
+        body = change_password_page_html(error).encode("utf-8")
+        self.send_payload(status, "text/html; charset=utf-8", body)
+
+    def ensure_password_changed(self, parsed):
+        if not AUTH_ENABLED:
+            return True
+        session = self.current_session()
+        if not session or not session.get("must_change_password"):
+            return True
+        if parsed.path in {"/change-password", "/api/change-password", "/api/logout", "/api/session"}:
+            return True
+        if parsed.path.startswith("/api/"):
+            self.send_json(
+                {"ok": False, "error": "首次登录必须先修改密码", "must_change_password": True},
+                status=403,
+            )
+        else:
+            self.send_redirect("/change-password")
+        return False
+
     def api_login(self):
         length = int(self.headers.get("Content-Length", "0") or 0)
         raw = self.rfile.read(length) if length > 0 else b""
@@ -3449,12 +3604,52 @@ class Handler(BaseHTTPRequestHandler):
         AUTH_SESSIONS[token] = {
             "username": account["username"],
             "role": account["role"],
+            "must_change_password": account["must_change_password"],
             "expires_at": time.time() + AUTH_TTL_SECONDS,
         }
         headers = {"Set-Cookie": auth_cookie(token)}
         if "application/json" in content_type:
-            return self.send_json({"ok": True, "username": account["username"], "role": account["role"]}, headers=headers)
-        return self.send_redirect("/", headers=headers)
+            return self.send_json(
+                {
+                    "ok": True,
+                    "username": account["username"],
+                    "role": account["role"],
+                    "must_change_password": account["must_change_password"],
+                },
+                headers=headers,
+            )
+        return self.send_redirect("/change-password" if account["must_change_password"] else "/", headers=headers)
+
+    def api_change_password(self):
+        session = self.current_session()
+        if not session:
+            return self.send_json({"ok": False, "error": "未登录或登录已过期"}, status=401)
+        length = int(self.headers.get("Content-Length", "0") or 0)
+        raw = self.rfile.read(length) if length > 0 else b""
+        content_type = self.headers.get("Content-Type", "")
+        if "application/json" in content_type:
+            payload = json.loads(raw.decode("utf-8") or "{}")
+        else:
+            fields = parse_qs(raw.decode("utf-8"))
+            payload = {key: values[0] if values else "" for key, values in fields.items()}
+        new_password = str(payload.get("new_password") or "")
+        confirm_password = str(payload.get("confirm_password") or "")
+        if len(new_password) < 8:
+            error = "新密码至少需要 8 位"
+        elif new_password != confirm_password:
+            error = "两次输入的新密码不一致"
+        else:
+            error = ""
+        if error:
+            if "application/json" in content_type:
+                return self.send_json({"ok": False, "error": error}, status=400)
+            return self.send_change_password_page(error, status=400)
+        if not change_auth_password(session["username"], new_password):
+            return self.send_json({"ok": False, "error": "账号不存在或已停用"}, status=400)
+        session["must_change_password"] = False
+        if "application/json" in content_type:
+            return self.send_json({"ok": True, "must_change_password": False})
+        return self.send_redirect("/")
 
     def api_logout(self):
         token = parse_cookie_header(self.headers.get("Cookie", "")).get(AUTH_COOKIE_NAME)
@@ -3467,7 +3662,8 @@ class Handler(BaseHTTPRequestHandler):
             parsed = urlparse(self.path)
             if parsed.path == "/login":
                 if self.is_authenticated():
-                    return self.send_redirect("/")
+                    session = self.current_session()
+                    return self.send_redirect("/change-password" if session and session.get("must_change_password") else "/")
                 return self.send_login_page()
             if parsed.path == "/api/session":
                 session = self.current_session()
@@ -3478,10 +3674,18 @@ class Handler(BaseHTTPRequestHandler):
                         "username": (session or {}).get("username", ""),
                         "role": (session or {}).get("role", "viewer"),
                         "readonly": bool(session and (session or {}).get("role") != "admin"),
+                        "must_change_password": bool((session or {}).get("must_change_password")),
                     }
                 )
             if not self.ensure_authenticated(parsed):
                 return
+            if not self.ensure_password_changed(parsed):
+                return
+            if parsed.path == "/change-password":
+                session = self.current_session()
+                if not session or not session.get("must_change_password"):
+                    return self.send_redirect("/")
+                return self.send_change_password_page()
             if parsed.path == "/":
                 return self.serve_static("index.html")
             if parsed.path.startswith("/static/"):
@@ -3568,6 +3772,10 @@ class Handler(BaseHTTPRequestHandler):
             if parsed.path == "/api/login":
                 return self.api_login()
             if not self.ensure_authenticated(parsed):
+                return
+            if parsed.path == "/api/change-password":
+                return self.api_change_password()
+            if not self.ensure_password_changed(parsed):
                 return
             if parsed.path == "/api/logout":
                 return self.api_logout()
