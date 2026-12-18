@@ -1,0 +1,946 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>工时项目看板</title>
+    <link rel="stylesheet" href="/static/styles.css?v=20260731-performance-fixed-other-projects" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <aside class="sidebar">
+        <div class="brand">
+          <div>
+            <strong>工时项目</strong>
+            <span>日报看板</span>
+          </div>
+          <button id="sidebarToggle" class="nav-toggle" type="button" title="折叠菜单" aria-label="折叠菜单">‹</button>
+        </div>
+        <nav class="tabs side-nav side-nav-main" role="tablist" aria-label="主导航">
+          <button class="tab active" type="button" data-view="home" title="首页/今日概览">
+            <span class="nav-icon nav-icon-home" aria-hidden="true"></span><span class="nav-label">首页/今日概览</span>
+          </button>
+          <button class="tab" type="button" data-view="latest" title="日报处理">
+            <span class="nav-icon nav-icon-today" aria-hidden="true"></span><span class="nav-label">日报处理</span>
+          </button>
+          <button class="tab" type="button" data-view="dailyImport" title="日报导入">
+            <span class="nav-icon nav-icon-import" aria-hidden="true"></span><span class="nav-label">日报导入</span>
+          </button>
+          <button class="tab" type="button" data-view="projectTotal" title="项目投入">
+            <span class="nav-icon nav-icon-board" aria-hidden="true"></span><span class="nav-label">项目投入</span>
+          </button>
+          <button class="tab" type="button" data-view="personMatrix" title="人员投入">
+            <span class="nav-icon nav-icon-people" aria-hidden="true"></span><span class="nav-label">人员投入</span>
+          </button>
+          <button class="tab" type="button" data-view="dailyAnalysis" title="日报分析">
+            <span class="nav-icon nav-icon-analysis" aria-hidden="true"></span><span class="nav-label">日报分析</span>
+          </button>
+        </nav>
+        <nav class="tabs side-nav side-nav-bottom" role="tablist" aria-label="基础管理">
+          <span class="nav-group-title">基础管理</span>
+          <button class="tab" type="button" data-view="employees" title="人员管理">
+            <span class="nav-icon nav-icon-employee" aria-hidden="true"></span><span class="nav-label">人员管理</span>
+          </button>
+          <button class="tab" type="button" data-view="projectData" title="数据维护">
+            <span class="nav-icon nav-icon-project" aria-hidden="true"></span><span class="nav-label">数据维护</span>
+          </button>
+          <button class="tab" type="button" data-view="systemSettings" title="系统设置">
+            <span class="nav-icon nav-icon-alert" aria-hidden="true"></span><span class="nav-label">系统设置</span>
+          </button>
+        </nav>
+      </aside>
+
+      <div class="app-main">
+        <header class="topbar">
+          <div>
+            <h1 id="pageTitle">工时项目看板</h1>
+            <p id="dateRange">按日报项目时间段统计</p>
+          </div>
+          <div id="globalActions" class="actions">
+            <span id="readonlyBadge" class="readonly-badge hidden">只读模式</span>
+            <button id="homeImportBtn" class="home-title-action" type="button">导入日报</button>
+            <button id="homeProcessBtn" class="home-title-action ghost" type="button">处理日报</button>
+            <button id="refreshBtn" class="ghost" type="button">刷新</button>
+            <a class="button" href="/api/export">导出当前台账</a>
+            <button id="logoutBtn" class="ghost" type="button">退出账号</button>
+          </div>
+        </header>
+
+        <main>
+      <section class="focusbar daily-date-panel">
+        <div class="date-control daily-date-control">
+          <label for="dailyRangeStart">日期范围</label>
+          <button id="yesterdayBtn" class="ghost" type="button">昨天</button>
+          <button id="prevDayBtn" class="ghost" type="button">上一天</button>
+          <input id="currentDate" class="hidden" type="date" />
+          <button id="nextDayBtn" class="ghost" type="button">下一天</button>
+            <button id="todayBtn" class="ghost" type="button">今天</button>
+          <div class="range-control">
+            <select id="rangePreset">
+              <option value="this_month">本月</option>
+              <option value="today">今天</option>
+            <option value="yesterday">昨天</option>
+            <option value="this_week">本周</option>
+            <option value="last_week">上周</option>
+            <option value="last_month">上月</option>
+              <option value="this_quarter">本季度</option>
+              <option value="custom">自定义</option>
+            </select>
+            <input id="dailyRangeStart" type="date" aria-label="开始日期" />
+            <input id="dailyRangeEnd" type="date" aria-label="结束日期" />
+          </div>
+        </div>
+        <div id="toast" class="toast" aria-live="polite"></div>
+      </section>
+
+      <section id="homePanel" class="home-panel" data-page="home">
+        <p id="homeMeta" class="hidden"></p>
+        <div id="homeMetrics" class="home-metrics hidden"></div>
+        <div class="home-dashboard-grid">
+          <div class="panel viz-panel">
+            <div class="panel-head compact-head">
+              <div>
+                <h2>日报完成结构</h2>
+                <p>按当前日期范围汇总主状态。</p>
+              </div>
+            </div>
+            <div id="homeStatusDonut" class="viz-donut-layout"></div>
+          </div>
+          <div class="panel viz-panel">
+            <div class="panel-head compact-head">
+              <div>
+                <h2>项目投入排行</h2>
+                <p>真实工时与标准分摊对比。</p>
+              </div>
+            </div>
+            <div id="homeProjectBars" class="viz-bar-list"></div>
+          </div>
+          <div class="panel viz-panel">
+            <div class="panel-head compact-head">
+              <div>
+                <h2>异常提醒</h2>
+                <p>只保留需要处理的事项。</p>
+              </div>
+            </div>
+            <div id="homeExceptionCards" class="exception-mini-grid"></div>
+          </div>
+        </div>
+        <div class="panel home-project-people-panel">
+          <div class="panel-head">
+            <div>
+              <h2>每日项目人员情况</h2>
+              <p>按当前日期范围查看真实工时、标准分摊工时、差异和人天。</p>
+            </div>
+            <div class="panel-actions home-invest-tabs">
+              <button class="ghost small active" type="button" data-home-invest-view="project">按项目</button>
+              <button class="ghost small" type="button" data-home-invest-view="person">按人员</button>
+              <button class="ghost small" type="button" data-home-period-view="day">按天</button>
+              <button class="ghost small" type="button" data-home-period-view="week">按周</button>
+            </div>
+          </div>
+          <div id="homeProjectPeopleSummary" class="home-metrics compact"></div>
+          <div id="homeProjectPeopleCards" class="dynamic-matrix-wrap"></div>
+        </div>
+        <div class="home-layout hidden">
+          <div class="panel home-todo-panel">
+            <div class="panel-head">
+              <div>
+                <h2>今日待处理</h2>
+                <p>只显示需要动作的人员，处理完成后这里会减少。</p>
+              </div>
+            </div>
+            <div id="homeTodoRows" class="home-todo-list"></div>
+          </div>
+          <div class="panel home-rule-panel">
+            <div class="panel-head">
+              <div>
+                <h2>应填日常记录</h2>
+                <p>区分待导入、未填日报、项目待确认、时间异常和非工作日有日报。</p>
+              </div>
+            </div>
+            <div id="homeRuleRows" class="home-rule-list"></div>
+          </div>
+        </div>
+      </section>
+
+      <section id="uploadPanel" class="upload-band hidden" data-page="dailyImport">
+        <form id="reportForm" class="upload-box">
+          <label>日报导入</label>
+          <input name="file" type="file" accept=".xlsx,.xls" required />
+          <label>数据处理方式
+            <select name="mode" id="reportImportMode">
+              <option value="incremental">增量导入</option>
+              <option value="overwrite">覆盖本次日期范围</option>
+            </select>
+          </label>
+          <input name="confirm_overwrite" id="confirmOverwriteInput" type="hidden" value="0" />
+          <input name="adjustment_policy" type="hidden" value="invalidate" />
+          <button id="precheckImportBtn" type="submit">预检</button>
+          <span>先预检，不写入正式日报和工时；确认后才导入。</span>
+        </form>
+      </section>
+
+      <section id="dailyImportPrecheckPanel" class="panel daily-import-precheck hidden" data-page="dailyImportPrecheck">
+        <div class="panel-head">
+          <div>
+            <h2>预检结果</h2>
+            <p id="dailyImportPrecheckMeta">上传文件后显示可导入、重复和异常情况。</p>
+          </div>
+          <div class="panel-actions">
+            <button id="confirmImportBtn" type="button" disabled>确认导入</button>
+            <button id="cancelImportBtn" class="ghost" type="button" disabled>取消</button>
+          </div>
+        </div>
+        <div id="dailyImportPrecheckMetrics" class="daily-import-overview"></div>
+        <div class="table-wrap compact-main">
+          <table>
+            <thead>
+              <tr><th>行号</th><th>人员</th><th>日期</th><th>原始项目</th><th>原始时间</th><th>问题类型</th><th>说明</th><th>处理</th></tr>
+            </thead>
+            <tbody id="dailyImportPrecheckRows"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="dailyImportOverview" class="daily-import-overview hidden" data-page="dailyImport"></section>
+      <section id="dailyImportResultPanel" class="panel daily-import-result hidden" data-page="dailyImportResult">
+        <div class="panel-head">
+          <div>
+            <h2>导入结果</h2>
+            <p id="dailyImportResultMeta">确认导入后显示批次和后续处理入口。</p>
+          </div>
+          <div class="panel-actions">
+            <button id="dailyImportGoProcessBtn" class="ghost" type="button">进入日报处理</button>
+          </div>
+        </div>
+        <div id="dailyImportResultMetrics" class="daily-import-overview"></div>
+      </section>
+
+      <section id="manualPanel" class="panel manual-panel hidden" data-page="manualHidden">
+        <div class="panel-head">
+          <div>
+            <h2>手动补录工时</h2>
+            <p>先从待补录人员中选择，再填写项目和工时。</p>
+          </div>
+        </div>
+        <div class="manual-layout">
+          <div class="manual-candidates">
+            <div class="manual-subhead">
+              <h3>待补录人员</h3>
+              <span>未填日报 / 待补录真实工时</span>
+            </div>
+            <div id="manualCandidateRows" class="manual-candidate-list"></div>
+          </div>
+          <form id="manualForm" class="manual-form">
+            <label>日期<input id="manualDate" type="date" required /></label>
+            <label>人员<input id="manualPerson" type="search" placeholder="人员姓名" required /></label>
+            <label class="manual-project">项目<input id="manualProject" list="projectOptions" placeholder="项目名称" required /></label>
+            <label>工时<input id="manualHours" type="number" min="0.25" step="0.01" required /></label>
+            <label class="manual-note">备注<input id="manualNote" type="text" placeholder="可选：补录原因或工作说明" /></label>
+            <button type="submit">保存补录</button>
+          </form>
+        </div>
+        <div class="manual-rule">
+          上班时间按 08:30-18:00，扣除午休 1.5 小时后为 8 小时；手动补录填写真实工时，标准工时由系统按项目比例自动分摊。
+        </div>
+      </section>
+
+      <section id="dailyImportStatusPanel" class="daily-import-status hidden" data-page="dailyImport">
+        <div class="daily-import-main-list">
+          <div class="panel">
+            <div class="panel-head">
+              <div>
+                <h2>项目待分配</h2>
+                <p>全部包含多个项目名称的日报记录。</p>
+              </div>
+            </div>
+            <div class="table-wrap compact-main">
+              <table>
+                <thead>
+                  <tr><th>日期</th><th>人员</th><th>组合项目</th><th>真实工时</th><th>分配</th></tr>
+                </thead>
+                <tbody id="dailyImportSplitRows"></tbody>
+              </table>
+            </div>
+          </div>
+          <div class="panel">
+            <div class="panel-head">
+              <div>
+                <h2>异常记录</h2>
+                <p>全部导入异常、未填日报、项目待确认和时间异常记录。</p>
+              </div>
+            </div>
+            <div class="table-wrap compact-main">
+              <table>
+                <thead>
+                  <tr><th>时间</th><th>位置</th><th>问题</th><th>对象</th><th>操作</th></tr>
+                </thead>
+                <tbody id="dailyImportAnomalyRows"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+        <aside class="panel daily-import-side">
+          <div class="panel-head">
+            <div>
+              <h2>导入影响</h2>
+              <p>根据当前待处理记录生成。</p>
+            </div>
+          </div>
+          <div id="dailyImportSideDetail" class="daily-import-side-detail"></div>
+        </aside>
+      </section>
+
+      <section class="kpis" id="kpis" data-page="latest">
+        <div class="kpi"><span>当日总工时</span><strong>0</strong></div>
+        <div class="kpi"><span>已填人员</span><strong>0</strong></div>
+        <div class="kpi"><span>当日项目数</span><strong>0</strong></div>
+        <div class="kpi warn"><span>未填人员</span><strong>0</strong></div>
+      </section>
+
+      <section id="dailyProcessingPanel" class="panel daily-processing-panel" data-page="latest">
+        <div class="panel-head">
+          <div>
+            <h2>日报处理</h2>
+            <p id="dailyMeta">选择日期后查看当天待处理人员。</p>
+          </div>
+          <div class="panel-actions">
+            <button id="openImportFromDailyBtn" type="button" class="ghost">导入日报</button>
+            <button id="openAttendanceListBtn" type="button" class="ghost">特殊考勤名单</button>
+            <button id="openManualModalBtn" type="button" class="hidden">手动补录</button>
+          </div>
+        </div>
+        <div id="dailyStatusFilters" class="status-filter-row"></div>
+        <div id="dailyAuditSummary" class="audit-summary"></div>
+        <div class="daily-workbench">
+          <div class="table-wrap daily-table-wrap">
+            <table id="dailyProcessingTable" class="daily-table">
+              <thead>
+                <tr>
+                  <th>人员</th><th>部门</th><th>当前问题</th><th>应填口径</th><th>日报/项目</th><th>未分配标准</th><th>项目</th><th>操作</th>
+                </tr>
+              </thead>
+              <tbody id="dailyProcessingRows"></tbody>
+            </table>
+          </div>
+          <aside class="daily-workbench-detail">
+            <div class="detail-head">
+              <div>
+                <h3 id="dailyWorkbenchTitle">选择人员</h3>
+                <p id="dailyWorkbenchSubTitle">点击左侧人员后在这里处理。</p>
+              </div>
+            </div>
+            <div id="dailyWorkbenchBody" class="daily-workbench-body">
+              <div class="empty-text">暂无选中人员。</div>
+            </div>
+          </aside>
+        </div>
+      </section>
+
+      <section class="toolbar" data-page="workLogs">
+        <div class="filters" id="filterBox">
+          <input id="startDate" type="date" />
+          <input id="endDate" type="date" />
+          <input id="personFilter" type="search" placeholder="人员" />
+          <input id="projectFilter" type="search" placeholder="项目" />
+          <button id="filterBtn" class="ghost" type="button">筛选</button>
+        </div>
+      </section>
+
+      <section id="employeesPanel" class="employees-panel hidden" data-page="employees">
+        <section class="employee-metrics" aria-label="人员统计">
+          <div class="employee-metric-card"><span>全部人员</span><strong id="employeeTotalCount">0</strong></div>
+          <div class="employee-metric-card"><span>需填日报</span><strong id="employeeNeedReportCount">0</strong></div>
+          <div class="employee-metric-card ok"><span>正式员工</span><strong id="employeeFilledCount">0</strong></div>
+          <div class="employee-metric-card"><span>试用员工</span><strong id="employeeMissingCount">0</strong></div>
+          <div class="employee-metric-card warn"><span>离职人员</span><strong id="employeeResignedCount">0</strong></div>
+        </section>
+        <div class="panel employee-admin-panel">
+          <div class="panel-head employee-admin-head">
+            <div>
+              <h2>人员管理</h2>
+              <p id="employeeStats">已启用 0 人 / 需填日报 0 人</p>
+            </div>
+            <div class="panel-actions">
+              <form id="peopleForm" class="employee-upload">
+                <input id="peopleFileInput" name="file" type="file" accept=".xlsx,.xls" required />
+                <button id="importEmployeeBtn" class="ghost" type="button">导入人员</button>
+              </form>
+              <button id="newEmployeeBtn" class="primary" type="button">新增人员</button>
+            </div>
+          </div>
+          <div class="employee-tools">
+            <input id="employeeSearch" type="search" placeholder="搜索姓名、部门、职位" />
+            <select id="employeeDepartmentFilter">
+              <option value="">全部部门</option>
+            </select>
+            <select id="employeePositionFilter">
+              <option value="">全部职位</option>
+            </select>
+            <select id="employeeReportFilter">
+              <option value="">全部日报要求</option>
+              <option value="need">需要日报</option>
+              <option value="noneed">无需日报</option>
+            </select>
+            <select id="employeeStatusFilter">
+              <option value="">全部人员状态</option>
+            </select>
+          </div>
+          <div class="table-wrap compact-main">
+            <table class="employee-table">
+              <thead>
+                <tr>
+                  <th><button class="employee-sort-header" type="button" data-employee-sort="person_name">姓名</button></th>
+                  <th><button class="employee-sort-header" type="button" data-employee-sort="employee_status">员工状态</button></th>
+                  <th><button class="employee-sort-header" type="button" data-employee-sort="needs_daily_report">是否应填日报</button></th>
+                  <th><button class="employee-sort-header" type="button" data-employee-sort="department">部门</button></th>
+                  <th><button class="employee-sort-header" type="button" data-employee-sort="position">职位</button></th>
+                  <th><button class="employee-sort-header" type="button" data-employee-sort="phone">手机号</button></th>
+                  <th><button class="employee-sort-header" type="button" data-employee-sort="office_location">办公地点</button></th>
+                  <th><button class="employee-sort-header" type="button" data-employee-sort="hire_date">入职时间</button></th>
+                  <th><button class="employee-sort-header" type="button" data-employee-sort="resignation_date">离职日期</button></th>
+                  <th><button class="employee-sort-header" type="button" data-employee-sort="birth_date">出生日期</button></th>
+                </tr>
+              </thead>
+              <tbody id="employeeRows"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section id="employeeModal" class="modal-backdrop hidden" aria-hidden="true">
+        <div class="modal-card">
+          <div class="modal-head">
+            <h2 id="employeeModalTitle">编辑人员</h2>
+            <button id="closeEmployeeModal" class="ghost small" type="button">关闭</button>
+          </div>
+          <div class="employee-edit-grid">
+            <label>姓名<input id="editPersonName" data-field="person_name" /></label>
+            <label>员工状态
+              <select id="editEmployeeStatus" data-field="employee_status">
+                <option value="">-</option>
+                <option value="正式">正式</option>
+                <option value="试用">试用</option>
+                <option value="离职">离职</option>
+                <option value="停用">停用</option>
+              </select>
+            </label>
+            <label>部门<input id="editDepartment" data-field="department" /></label>
+            <label>职位<input id="editPosition" data-field="position" /></label>
+            <label>手机号<input id="editPhone" data-field="phone" /></label>
+            <label>办公地点<input id="editOfficeLocation" data-field="office_location" /></label>
+            <label>入职时间<input id="editHireDate" data-field="hire_date" placeholder="yyyy-mm-dd" /></label>
+            <label>离职日期<input id="editResignationDate" data-field="resignation_date" placeholder="yyyy-mm-dd" /></label>
+            <label>出生日期<input id="editBirthDate" data-field="birth_date" placeholder="yyyy-mm-dd" /></label>
+            <label class="switch-cell"><input id="editNeedsDailyReport" data-field="needs_daily_report" type="checkbox" />是否应填日报</label>
+          </div>
+          <div class="modal-actions">
+            <button id="deleteEmployeeModal" class="text-danger" type="button">删除人员</button>
+            <button id="saveEmployeeModal" type="button">保存人员</button>
+          </div>
+        </div>
+      </section>
+
+      <section id="projectDataPanel" class="project-data-panel hidden" data-page="projectData">
+        <div class="project-data-grid">
+          <div class="panel">
+            <div class="panel-head">
+              <h2>导入批次</h2>
+            </div>
+            <div class="table-wrap compact-main">
+              <table>
+                <thead>
+                  <tr><th>批次</th><th>文件</th><th>导入时间</th><th>新增</th><th>更新</th><th>异常</th><th>操作</th></tr>
+                </thead>
+                <tbody id="projectDataImportRows"></tbody>
+              </table>
+            </div>
+          </div>
+          <div class="panel">
+            <div class="panel-head">
+              <h2>项目别名</h2>
+              <button id="saveProjectDataAliasesBtn" type="button">保存别名</button>
+            </div>
+            <div class="table-wrap compact-main">
+              <table>
+                <thead>
+                  <tr><th>原始名称</th><th>标准项目名称</th><th>启用</th><th>操作</th></tr>
+                </thead>
+                <tbody id="projectDataAliasRows"></tbody>
+              </table>
+            </div>
+          </div>
+          <div class="panel">
+            <div class="panel-head">
+              <div>
+                <h2>绩效固定列</h2>
+                <p>项目列表按当前日期范围与项目概览口径生成，勾选后会在绩效汇总中单独成列。</p>
+              </div>
+              <button id="savePerformanceFixedProjectsBtn" type="button">保存固定列</button>
+            </div>
+            <div id="performanceFixedProjectRows" class="project-checkbox-grid"></div>
+          </div>
+          <div class="panel">
+            <div class="panel-head">
+              <div>
+                <h2>数据质量自检</h2>
+                <p>检查待确认分配、看板派生数据和旧异常记录。</p>
+              </div>
+              <div class="panel-actions">
+                <button id="refreshDataQualityBtn" class="ghost small" type="button">自检</button>
+                <button id="repairDataQualityBtn" class="ghost small" type="button">重建派生数据</button>
+              </div>
+            </div>
+            <div class="table-wrap compact-main">
+              <table>
+                <thead>
+                  <tr><th>检查项</th><th>数量</th><th>级别</th><th>建议动作</th></tr>
+                </thead>
+                <tbody id="dataQualityRows"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="aiPanel" class="panel ai-panel daily-review-panel hidden" data-page="dailyAnalysis">
+        <div class="panel-head">
+          <div>
+            <h2>日报分析</h2>
+            <p>通过导入的日报会进入这里，系统先自动分类，分类不准时可直接手动修改。</p>
+          </div>
+          <div class="panel-actions">
+            <button id="dailyReviewAiBtn" type="button">重新分析当前筛选</button>
+            <button id="dailyReviewRefreshBtn" type="button" class="ghost">刷新</button>
+          </div>
+        </div>
+        <div class="daily-review-filters compact-review-filters">
+          <label>开始日期<input id="reviewStartDate" type="date" /></label>
+          <label>结束日期<input id="reviewEndDate" type="date" /></label>
+          <label>人员
+            <select id="reviewPersonFilter">
+              <option value="">全部人员</option>
+            </select>
+          </label>
+          <label>项目
+            <select id="reviewProjectFilter">
+              <option value="">全部项目</option>
+            </select>
+          </label>
+          <label>AI分类
+            <select id="reviewTypeFilter">
+              <option value="">全部分类</option>
+            </select>
+          </label>
+          <label>显示范围
+            <select id="reviewStatusFilter">
+              <option value="needs" selected>未确认需处理</option>
+              <option value="all">全部日报</option>
+              <option value="unreviewed">未确认</option>
+              <option value="reviewed">已确认</option>
+              <option value="low_quality">需要补充</option>
+              <option value="unclear">无法判断</option>
+              <option value="followup">需关注</option>
+            </select>
+          </label>
+          <button id="dailyReviewFilterBtn" type="button" class="ghost">筛选</button>
+        </div>
+        <div class="analysis-summary-grid daily-review-summary">
+          <div class="analysis-metric"><span>总日报数</span><strong id="reviewPendingCount">0</strong><small>当前筛选范围</small></div>
+          <div class="analysis-metric"><span>日报可分析度</span><strong id="reviewAvgScore">0</strong><small>只评价描述清晰度</small></div>
+          <div class="analysis-metric warn"><span>需要补充</span><strong id="reviewLowQualityCount">0</strong><small>描述不够清楚</small></div>
+          <div class="analysis-metric"><span>无法判断</span><strong id="reviewFollowupCount">0</strong><small>AI暂时看不懂</small></div>
+        </div>
+        <details class="analysis-block daily-review-insights">
+          <summary>查看分类统计</summary>
+          <div class="daily-review-chart-grid">
+            <div>
+              <div class="analysis-block-head">
+                <h3>工作分类分布</h3>
+                <span>按具体工作类型汇总</span>
+              </div>
+              <div id="dailyReviewStats" class="review-stats-grid"></div>
+            </div>
+            <div>
+              <div class="analysis-block-head">
+                <h3>可读性分布</h3>
+                <span>按AI可读性分数汇总</span>
+              </div>
+              <div id="dailyReviewPreview" class="daily-review-preview"></div>
+            </div>
+          </div>
+        </details>
+        <div class="analysis-block daily-review-list-block">
+          <div class="analysis-block-head">
+            <h3>未确认需处理的日报</h3>
+            <span>默认只显示尚未确认且 AI 没分好或需要人工看的内容，切到“全部日报”或专题筛选可回看已确认日报</span>
+          </div>
+          <div id="dailyReviewRows" class="daily-review-rows"></div>
+        </div>
+        <details class="analysis-block ai-settings-box">
+          <summary>AI接口设置</summary>
+          <form id="aiConfigForm" class="ai-form">
+            <label class="check-label"><input id="aiEnabled" type="checkbox" />启用</label>
+            <label>接口地址<input id="aiBaseUrl" type="url" placeholder="https://api.deepseek.com" /></label>
+            <label>模型<input id="aiModel" type="text" placeholder="deepseek-chat" /></label>
+            <label>API Key<input id="aiApiKey" type="password" placeholder="留空则不修改" /></label>
+            <label>单次条数<input id="aiMaxRows" type="number" min="1" max="300" step="1" /></label>
+            <button type="submit">保存设置</button>
+          </form>
+        </details>
+      </section>
+
+      <section id="systemSettingsPanel" class="system-settings-panel hidden" data-page="systemSettings">
+        <div class="panel calendar-rule-panel">
+          <div class="panel-head">
+            <div>
+              <h2>工作日历</h2>
+              <p>特殊日期优先于默认星期规则，后续手动维护会覆盖初始化规则。</p>
+            </div>
+          </div>
+          <div id="calendarRuleCards" class="calendar-rule-cards"></div>
+        </div>
+        <div class="calendar-layout">
+          <div class="panel calendar-edit-panel">
+            <div class="panel-head">
+              <div>
+                <h2>手动维护日期</h2>
+                <p>保存后只重算该日期的应填日报和状态。</p>
+              </div>
+            </div>
+            <form id="calendarForm" class="calendar-form">
+              <label>日期<input id="calendarDate" type="date" required /></label>
+              <label>日期类型
+                <select id="calendarType">
+                  <option value="manual_workday">手工工作日</option>
+                  <option value="manual_rest_day">手工休息日</option>
+                  <option value="company_extra_workday">必须打卡日</option>
+                  <option value="company_rest_day">无需打卡日</option>
+                </select>
+              </label>
+              <label>是否工作日
+                <select id="calendarIsWorkday">
+                  <option value="1">工作日</option>
+                  <option value="0">非工作日</option>
+                </select>
+              </label>
+              <label>基础应填工时<input id="calendarHours" type="number" min="0" max="24" step="0.5" required /></label>
+              <label class="calendar-remark">备注<input id="calendarRemark" type="text" placeholder="例如：公司调休、临时补班" /></label>
+              <button type="submit">保存日期设置</button>
+            </form>
+          </div>
+          <div class="panel calendar-list-panel">
+            <div class="panel-head">
+              <div>
+                <h2>特殊日期清单</h2>
+                <p>包含83条初始化日期以及后续手动维护日期。</p>
+              </div>
+            </div>
+            <div class="calendar-list-toolbar">
+              <button class="ghost small" type="button" data-calendar-filter="all">全部</button>
+              <button class="ghost small" type="button" data-calendar-filter="workday">必须打卡</button>
+              <button class="ghost small" type="button" data-calendar-filter="rest">无需打卡</button>
+            </div>
+            <div id="calendarRows" class="calendar-rows"></div>
+          </div>
+        </div>
+        <div class="panel attendance-list-panel">
+          <div class="panel-head">
+            <div>
+              <h2>特殊考勤名单</h2>
+              <p>与工作日历共同决定个人应填工时，请假、调休、免填会扣减，加班会增加标准应填。</p>
+            </div>
+            <div class="panel-actions">
+              <input id="attendanceListPerson" type="search" placeholder="搜索人员" />
+              <select id="attendanceListType">
+                <option value="">全部类型</option>
+                <option value="full_day_leave">请假</option>
+                <option value="partial_leave">部分请假</option>
+                <option value="hourly_leave">按小时请假</option>
+                <option value="compensatory_leave">调休</option>
+                <option value="exempt">免填</option>
+                <option value="overtime">加班</option>
+              </select>
+              <button id="addAttendanceRecordBtn" type="button">新增特殊考勤</button>
+              <button id="refreshAttendanceListBtn" class="ghost small" type="button">刷新</button>
+            </div>
+          </div>
+          <div id="attendanceListSummary" class="daily-import-overview"></div>
+          <div class="table-wrap compact-main">
+            <table>
+              <thead>
+                <tr><th>日期</th><th>人员</th><th>类型</th><th>小时</th><th>原因</th><th>备注</th><th>更新时间</th></tr>
+              </thead>
+              <tbody id="attendanceListRows"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section id="projectTotalPanel" class="project-total-panel hidden" data-page="projectTotal">
+        <div id="projectBoardMetrics" class="project-board-metrics"></div>
+        <div class="board-viz-grid project-viz-grid">
+          <div class="panel viz-panel">
+            <div class="panel-head compact-head">
+              <div>
+                <h2>项目投入排行</h2>
+                <p>按当前视角排序，展示投入强度。</p>
+              </div>
+            </div>
+            <div id="projectRankBars" class="viz-bar-list"></div>
+          </div>
+          <div class="panel viz-panel">
+            <div class="panel-head compact-head">
+              <div>
+                <h2>项目占比结构</h2>
+                <p>全部项目占当前口径投入的比例。</p>
+              </div>
+            </div>
+            <div id="projectShareDonut" class="viz-donut-layout"></div>
+          </div>
+        </div>
+        <div class="panel project-overview-panel">
+          <div class="panel-head">
+            <div>
+              <h2>项目概览</h2>
+              <p>按当前视角展示关键项目投入，点击项目后下滑查看详情。</p>
+            </div>
+          </div>
+          <div id="projectTotalCards" class="project-total-grid"></div>
+        </div>
+        <div id="projectTotalDetail" class="panel project-detail hidden">
+          <div class="panel-head">
+            <h2 id="projectDetailTitle">项目人员投入分布</h2>
+            <button id="closeProjectTotalDetail" class="ghost small" type="button">关闭</button>
+          </div>
+          <div class="project-detail-inner">
+            <div id="projectDetailSummary" class="person-detail-summary"></div>
+            <div class="detail-split-grid">
+              <div class="person-detail-section detail-main-section">
+                <h3>各人员投入明细</h3>
+                <div id="projectPersonDetail" class="project-person-list"></div>
+              </div>
+              <div class="person-detail-section detail-side-section">
+                <h3>每日投入明细</h3>
+                <div id="projectDailyDetail" class="person-daily-list"></div>
+              </div>
+            </div>
+            <div class="person-detail-section">
+              <h3>日报内容</h3>
+              <div id="projectDiaryDetail" class="person-diary-list"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="personMatrixPanel" class="person-matrix-panel hidden" data-page="personMatrix">
+        <div id="personBoardMetrics" class="person-board-metrics"></div>
+        <div id="personDataNotice" class="data-notice hidden"></div>
+        <div class="board-viz-grid person-viz-grid">
+          <div class="panel viz-panel">
+            <div class="panel-head compact-head">
+              <div>
+                <h2>人员投入排行</h2>
+                <p>按当前视角展示全部人员投入强度。</p>
+              </div>
+            </div>
+            <div id="personRankBars" class="viz-bar-list"></div>
+          </div>
+          <div class="panel viz-panel">
+            <div class="panel-head compact-head">
+              <div>
+                <h2>人员工时结构</h2>
+                <p>按同一工时分组，显示人数、合计工时和人员名单。</p>
+              </div>
+            </div>
+            <div id="personWorkDonut" class="viz-donut-layout"></div>
+          </div>
+        </div>
+        <div class="panel matrix-panel">
+          <div class="panel-head">
+            <h2>人员项目热力矩阵</h2>
+          </div>
+          <div id="personMatrixWrap" class="matrix-wrap"></div>
+        </div>
+        <div class="panel person-summary-panel">
+          <div class="panel-head">
+            <h2>人员投入明细</h2>
+            <div class="panel-actions">
+              <a id="exportPerformanceScoreBtn" class="button secondary" href="/api/export-performance-score">导出绩效汇总</a>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table class="person-summary-table">
+              <thead>
+                <tr><th>人员</th><th>应填工时</th><th>当前视角</th><th>工时结构</th><th>完成情况/异常天数</th><th>项目数</th><th>项目投入结构</th><th>操作</th></tr>
+              </thead>
+              <tbody id="personCards"></tbody>
+            </table>
+          </div>
+        </div>
+        <div id="personMatrixDetail" class="panel person-detail hidden">
+          <div class="panel-head">
+            <h2 id="personDetailTitle">人员项目投入分布</h2>
+            <button id="closePersonMatrixDetail" class="ghost small" type="button">关闭</button>
+          </div>
+          <div class="person-detail-inner">
+            <div id="personDetailSummary" class="person-detail-summary"></div>
+            <div class="detail-split-grid">
+              <div class="person-detail-section detail-main-section">
+                <h3>项目投入明细</h3>
+                <div id="personProjectDetail" class="project-person-list"></div>
+              </div>
+              <div class="person-detail-section detail-side-section">
+                <h3>每日投入明细</h3>
+                <div id="personDailyDetail" class="person-daily-list"></div>
+              </div>
+            </div>
+            <div class="person-detail-section">
+              <h3>日报内容</h3>
+              <div id="personDiaryDetail" class="person-diary-list"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="tableSection" class="table-section hidden" data-page="workLogs">
+        <div class="table-wrap">
+          <table id="dataTable">
+            <thead id="tableHead"></thead>
+            <tbody id="tableBody"></tbody>
+          </table>
+        </div>
+      </section>
+        </main>
+      </div>
+    </div>
+
+    <aside id="personDrawer" class="drawer hidden" aria-hidden="true">
+      <div class="drawer-head">
+        <div><h2 id="drawerTitle">人员详情</h2><p id="drawerSubTitle"></p></div>
+        <button id="closeDrawerBtn" class="ghost small" type="button">关闭</button>
+      </div>
+      <div id="drawerStatus" class="drawer-section"></div>
+      <div class="drawer-section">
+        <div class="section-title">项目工时</div>
+        <div id="drawerAllocations"></div>
+        <button id="drawerAddAllocationBtn" class="ghost small" type="button">新增项目工时</button>
+      </div>
+      <div class="drawer-section">
+        <div class="section-title">考勤例外</div>
+        <div id="drawerSpecialSituations"></div>
+        <button id="drawerAddSpecialBtn" class="ghost small" type="button">新增考勤例外</button>
+      </div>
+      <div class="drawer-section"><div class="section-title">原始日报</div><div id="drawerRawReports"></div></div>
+      <div class="hidden"><div id="drawerAnomalies"></div><div id="drawerHistory"></div></div>
+    </aside>
+
+    <section id="missingActionModal" class="modal-backdrop hidden">
+      <div class="modal-card">
+        <div class="modal-head"><h2>处理未填日报</h2><button class="ghost small" data-close-modal="missingActionModal" type="button">关闭</button></div>
+        <input id="missingActionEmployeeId" type="hidden" />
+        <input id="missingActionPersonName" type="hidden" />
+        <input id="missingActionDate" type="hidden" />
+        <div class="modal-info" id="missingActionInfo"></div>
+        <div class="quick-action-grid">
+          <button type="button" data-missing-action="full_day_leave">请假</button>
+          <button type="button" data-missing-action="compensatory_leave">调休</button>
+          <button type="button" data-missing-action="exempt">免填</button>
+          <button type="button" data-missing-action="overtime">加班</button>
+          <button type="button" data-missing-action="manual">手动补录</button>
+          <button type="button" class="ghost" data-missing-action="keep">保持未填</button>
+        </div>
+      </div>
+    </section>
+
+    <section id="specialModal" class="modal-backdrop hidden">
+      <div class="modal-card">
+        <div class="modal-head"><h2>特殊情况</h2><button class="ghost small" data-close-modal="specialModal" type="button">关闭</button></div>
+        <form id="specialForm" class="modal-form">
+          <input id="specialEmployeeId" type="hidden" />
+          <label>人员<input id="specialPersonName" required placeholder="输入人员姓名" /></label>
+          <label>日期<input id="specialDate" type="date" required /></label>
+          <label>类型<select id="specialType"><option value="full_day_leave">请假</option><option value="partial_leave">部分请假</option><option value="hourly_leave">按小时请假</option><option value="compensatory_leave">调休</option><option value="exempt">免填</option><option value="overtime">加班</option><option value="cancel">取消考勤例外</option></select></label>
+          <label>小时数<input id="specialHours" type="number" min="0" step="0.01" /></label>
+          <label>原因<input id="specialReason" /></label>
+          <label>备注<input id="specialRemark" /></label>
+          <button type="submit">保存特殊情况</button>
+        </form>
+      </div>
+    </section>
+
+    <section id="manualModal" class="modal-backdrop hidden">
+      <div class="modal-card">
+        <div class="modal-head"><h2>手动补录</h2><button class="ghost small" data-close-modal="manualModal" type="button">关闭</button></div>
+        <form id="manualModalForm" class="modal-form">
+          <label>人员<input id="modalManualPerson" required /></label>
+          <label>日期<input id="modalManualDate" type="date" required /></label>
+          <label>标准项目<input id="modalManualProject" list="projectOptions" required /></label>
+          <label>真实工时<input id="modalManualHours" type="number" min="0.25" step="0.01" required /></label>
+          <label>工作内容<input id="modalManualContent" /></label>
+          <label>补录原因<input id="modalManualReason" /></label>
+          <button type="submit">保存补录</button>
+        </form>
+      </div>
+    </section>
+
+    <section id="allocationAdjustModal" class="modal-backdrop hidden">
+      <div class="modal-card">
+        <div class="modal-head"><h2>调整项目工时</h2><button class="ghost small" data-close-modal="allocationAdjustModal" type="button">关闭</button></div>
+        <form id="allocationAdjustForm" class="modal-form">
+          <input id="adjustAllocationId" type="hidden" />
+          <label>标准项目<input id="adjustAllocationProject" list="projectOptions" required /></label>
+          <label>调整后工时<input id="adjustAllocationHours" type="number" min="0" step="0.01" required /></label>
+          <label>修改原因<input id="adjustAllocationReason" /></label>
+          <button type="submit">保存调整</button>
+        </form>
+      </div>
+    </section>
+
+    <section id="splitModal" class="modal-backdrop hidden">
+      <div class="modal-card wide-modal">
+        <div class="modal-head"><h2>项目工时分配</h2><button class="ghost small" data-close-modal="splitModal" type="button">关闭</button></div>
+        <div class="split-mode-row"><button type="button" class="ghost small" data-split-mode="average">平均分配</button><button type="button" class="ghost small" data-split-mode="manual">手动分配</button><button type="button" class="ghost small" data-split-mode="time">按时间段分配</button></div>
+        <div id="splitModalRows"></div>
+        <label>原因<input id="splitReason" value="人工确认项目工时分配" /></label>
+        <button id="saveSplitModalBtn" type="button">保存分配</button>
+      </div>
+    </section>
+
+    <section id="projectMatchModal" class="modal-backdrop hidden">
+      <div class="modal-card">
+        <div class="modal-head"><h2>项目未匹配处理</h2><button class="ghost small" data-close-modal="projectMatchModal" type="button">关闭</button></div>
+        <form id="projectMatchForm" class="modal-form">
+          <input id="matchRawReportId" type="hidden" />
+          <label>原始项目<input id="matchOriginalProject" readonly /></label>
+          <label>处理方式<select id="matchAction"><option value="bind">绑定已有标准项目</option><option value="new">新建标准项目</option><option value="alias">添加为项目别名</option><option value="non_project">标记为非项目工作</option><option value="defer">暂不处理</option></select></label>
+          <label>标准项目<input id="matchStandardProject" list="projectOptions" /></label>
+          <label>工时<input id="matchHours" type="number" min="0" step="0.01" /></label>
+          <label class="switch-cell"><input id="matchBatchSame" type="checkbox" checked />批量处理相同原始项目</label>
+          <button type="submit">保存处理</button>
+        </form>
+      </div>
+    </section>
+
+    <section id="timeFixModal" class="modal-backdrop hidden">
+      <div class="modal-card">
+        <div class="modal-head"><h2>时间异常处理</h2><button class="ghost small" data-close-modal="timeFixModal" type="button">关闭</button></div>
+        <form id="timeFixForm" class="modal-form">
+          <input id="timeRawReportId" type="hidden" />
+          <div id="timeFixInfo" class="modal-info"></div>
+          <label>处理方式<select id="timeAction"><option value="confirm">确认按系统计算时间录入</option><option value="manual">手动填写工时和项目</option><option value="ignore">忽略异常</option><option value="keep">保持待处理</option></select></label>
+          <div id="timeAutoHint" class="modal-info"></div>
+          <label>项目<input id="timeProject" list="projectOptions" /></label>
+          <label>工时<input id="timeHours" type="number" min="0" step="0.01" /></label>
+          <label>原因<input id="timeReason" value="手动处理时间异常" /></label>
+          <button type="submit">保存处理</button>
+        </form>
+      </div>
+    </section>
+
+    <datalist id="projectOptions"></datalist>
+    <script src="/static/app.js?v=20260829-daily-action-stay-current-row"></script>
+  </body>
+</html>
+
+

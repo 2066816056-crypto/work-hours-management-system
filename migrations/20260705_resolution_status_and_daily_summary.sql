@@ -1,0 +1,7 @@
+-- Migration notes for 20260705 structure/data correctness review.
+-- SQLite does not support "ALTER TABLE ADD COLUMN IF NOT EXISTS".
+-- Run the companion repeatable migration:
+--   python migrations/20260705_structure_data_fix.py
+--
+-- The application startup path also applies the same checks through
+-- db.ensure_phase1_schema() using PRAGMA table_info before ALTER TABLE.
